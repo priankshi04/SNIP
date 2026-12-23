@@ -1,0 +1,129 @@
+[
+  {
+    "users": 10,
+    "mode": "many",
+    "seconds": 22.0,
+    "requests": 19459,
+    "rps": 884.3,
+    "p50_ms": 11.1,
+    "p95_ms": 13.5,
+    "p99_ms": 15.2,
+    "max_ms": 170.7,
+    "statuses": {
+      "302": 19459
+    },
+    "errors": {},
+    "redirects_302": 19459,
+    "clicks_inserted": 19459,
+    "db_connections_max": 11,
+    "db_active_max": 2,
+    "lock_waits": {},
+    "wait_samples": 22,
+    "clicks": {
+      "live": 19459,
+      "dead": 0,
+      "autovacuum": "-"
+    },
+    "clicks_size_kb": 5344,
+    "redis_keys": 19859,
+    "redis_used_kb": 3521,
+    "wal_mb": 10.0,
+    "max_counter_hits": 124
+  },
+  {
+    "users": 100,
+    "mode": "one",
+    "seconds": 22.1,
+    "requests": 31121,
+    "rps": 1410.9,
+    "p50_ms": 69.9,
+    "p95_ms": 75.2,
+    "p99_ms": 81.1,
+    "max_ms": 547.8,
+    "statuses": {
+      "302": 300,
+      "429": 30821
+    },
+    "errors": {},
+    "redirects_302": 300,
+    "clicks_inserted": 300,
+    "db_connections_max": 12,
+    "db_active_max": 0,
+    "lock_waits": {},
+    "wait_samples": 22,
+    "clicks": {
+      "live": 300,
+      "dead": 0,
+      "autovacuum": "-"
+    },
+    "clicks_size_kb": 208,
+    "redis_keys": 3,
+    "redis_used_kb": 1424,
+    "wal_mb": 0.2,
+    "max_counter_hits": 31121
+  },
+  {
+    "users": 500,
+    "mode": "many",
+    "seconds": 23.5,
+    "requests": 18114,
+    "rps": 771.1,
+    "p50_ms": 639.0,
+    "p95_ms": 700.4,
+    "p99_ms": 2620.9,
+    "max_ms": 4313.8,
+    "statuses": {
+      "302": 18114
+    },
+    "errors": {},
+    "redirects_302": 18114,
+    "clicks_inserted": 18114,
+    "db_connections_max": 17,
+    "db_active_max": 1,
+    "lock_waits": {},
+    "wait_samples": 24,
+    "clicks": {
+      "live": 18114,
+      "dead": 0,
+      "autovacuum": "-"
+    },
+    "clicks_size_kb": 5008,
+    "redis_keys": 18714,
+    "redis_used_kb": 3471,
+    "wal_mb": 9.4,
+    "max_counter_hits": 102
+  },
+  {
+    "users": 1000,
+    "mode": "many",
+    "seconds": 34.9,
+    "requests": 26012,
+    "rps": 744.6,
+    "p50_ms": 1330.2,
+    "p95_ms": 1433.7,
+    "p99_ms": 3812.4,
+    "max_ms": 4777.9,
+    "statuses": {
+      "302": 26012
+    },
+    "errors": {
+      "ConnectionRefusedError": 659
+    },
+    "redirects_302": 26012,
+    "clicks_inserted": 26012,
+    "db_connections_max": 21,
+    "db_active_max": 1,
+    "lock_waits": {},
+    "wait_samples": 35,
+    "clicks": {
+      "live": 26012,
+      "dead": 0,
+      "autovacuum": "2026-12-21 10:38:49.585422+05:30"
+    },
+    "clicks_size_kb": 7032,
+    "redis_keys": 26612,
+    "redis_used_kb": 4076,
+    "wal_mb": 13.4,
+    "max_counter_hits": 137
+  }
+]

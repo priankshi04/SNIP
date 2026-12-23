@@ -1,0 +1,154 @@
+[
+  {
+    "users": 10,
+    "mode": "many",
+    "seconds": 21.0,
+    "requests": 10617,
+    "rps": 505.2,
+    "p50_ms": 19.7,
+    "p95_ms": 24.1,
+    "p99_ms": 26.4,
+    "max_ms": 38.1,
+    "statuses": {
+      "302": 10617
+    },
+    "errors": {},
+    "redirects_302": 10617,
+    "clicks_inserted": 10617,
+    "db_connections_max": 21,
+    "db_active_max": 3,
+    "lock_waits": {
+      "LWLock:WALWrite": 2
+    },
+    "wait_samples": 21,
+    "rate_limits": {
+      "live": 11017,
+      "dead": 0,
+      "autovacuum": "2026-12-20 17:56:43.181045+05:30"
+    },
+    "clicks": {
+      "live": 10617,
+      "dead": 0,
+      "autovacuum": "2026-12-20 17:56:43.239102+05:30"
+    },
+    "rate_limits_size_kb": 1624,
+    "clicks_size_kb": 3008,
+    "wal_mb": 11.1,
+    "max_counter_hits": 52
+  },
+  {
+    "users": 100,
+    "mode": "one",
+    "seconds": 21.1,
+    "requests": 9998,
+    "rps": 473.3,
+    "p50_ms": 198.1,
+    "p95_ms": 306.7,
+    "p99_ms": 350.9,
+    "max_ms": 889.6,
+    "statuses": {
+      "302": 1905,
+      "429": 8093
+    },
+    "errors": {},
+    "redirects_302": 1905,
+    "clicks_inserted": 1905,
+    "db_connections_max": 26,
+    "db_active_max": 23,
+    "lock_waits": {
+      "Lock:transactionid": 340,
+      "Lock:tuple": 44
+    },
+    "wait_samples": 21,
+    "rate_limits": {
+      "live": 2,
+      "dead": 460,
+      "autovacuum": "2026-12-20 17:56:43.181045+05:30"
+    },
+    "clicks": {
+      "live": 1905,
+      "dead": 0,
+      "autovacuum": "2026-12-20 17:56:43.239102+05:30"
+    },
+    "rate_limits_size_kb": 272,
+    "clicks_size_kb": 696,
+    "wal_mb": 3.4,
+    "max_counter_hits": 8393
+  },
+  {
+    "users": 500,
+    "mode": "many",
+    "seconds": 21.9,
+    "requests": 10211,
+    "rps": 466.6,
+    "p50_ms": 1051.0,
+    "p95_ms": 1150.4,
+    "p99_ms": 4076.5,
+    "max_ms": 4964.9,
+    "statuses": {
+      "302": 10211
+    },
+    "errors": {
+      "ConnectionRefusedError": 125
+    },
+    "redirects_302": 10211,
+    "clicks_inserted": 10211,
+    "db_connections_max": 21,
+    "db_active_max": 1,
+    "lock_waits": {
+      "LWLock:WALWrite": 1
+    },
+    "wait_samples": 22,
+    "rate_limits": {
+      "live": 10411,
+      "dead": 94,
+      "autovacuum": "2026-12-20 17:58:43.204067+05:30"
+    },
+    "clicks": {
+      "live": 10211,
+      "dead": 0,
+      "autovacuum": "2026-12-20 17:58:43.236828+05:30"
+    },
+    "rate_limits_size_kb": 1632,
+    "clicks_size_kb": 2936,
+    "wal_mb": 10.9,
+    "max_counter_hits": 72
+  },
+  {
+    "users": 1000,
+    "mode": "many",
+    "seconds": 32.7,
+    "requests": 14752,
+    "rps": 450.8,
+    "p50_ms": 2175.7,
+    "p95_ms": 2660.1,
+    "p99_ms": 5596.3,
+    "max_ms": 6468.6,
+    "statuses": {
+      "302": 14752
+    },
+    "errors": {
+      "ConnectionRefusedError": 1207
+    },
+    "redirects_302": 14752,
+    "clicks_inserted": 14752,
+    "db_connections_max": 26,
+    "db_active_max": 2,
+    "lock_waits": {},
+    "wait_samples": 33,
+    "rate_limits": {
+      "live": 15116,
+      "dead": 12,
+      "autovacuum": "2026-12-20 17:58:43.204067+05:30"
+    },
+    "clicks": {
+      "live": 14752,
+      "dead": 0,
+      "autovacuum": "2026-12-20 17:58:43.236828+05:30"
+    },
+    "rate_limits_size_kb": 2360,
+    "clicks_size_kb": 4240,
+    "wal_mb": 15.4,
+    "max_counter_hits": 90
+  }
+]

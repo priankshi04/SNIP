@@ -1,0 +1,5 @@
+# Test-only dependencies (the app's own pins live in requirements.txt)
+pytest>=8
+# decodes the QR PNG in the AC12 test
+opencv-python-headless>=4.9
+numpy
