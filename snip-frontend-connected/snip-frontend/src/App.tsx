@@ -5,6 +5,10 @@ import { ToastProvider } from './components/Toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AdminLayout } from './layouts/AdminLayout';
 import { WorkspaceLayout } from './layouts/WorkspaceLayout';
+import { NotificationsPage } from './pages/NotificationsPage';
+import { AdminSystemHealthPage } from './pages/admin/AdminSystemHealthPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { AdminEmailLogPage } from './pages/admin/AdminEmailLogPage';
 import { AdminAuditLogPage } from './pages/admin/AdminAuditLogPage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminWorkspaceDomainPage } from './pages/admin/AdminWorkspaceDomainPage';
@@ -14,7 +18,6 @@ import { AdminSignupPage } from './pages/auth/AdminSignupPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
-import { SetPasswordPage } from './pages/auth/SetPasswordPage';
 import { LinkDetailPage } from './pages/workspace/LinkDetailPage';
 import { LinksPage } from './pages/workspace/LinksPage';
 import { MemberHomePage } from './pages/workspace/MemberHomePage';
@@ -22,7 +25,7 @@ import { PeoplePage } from './pages/workspace/PeoplePage';
 import { SharedWithMePage } from './pages/workspace/SharedWithMePage';
 import { WorkspacesPage } from './pages/workspace/WorkspacesPage';
 import type { UserRole } from './types/api';
-
+import { GoogleCallbackPage } from './pages/auth/GoogleCallbackPage';
 function FullScreenSpinner() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50">
@@ -68,6 +71,10 @@ export function AppRoutes() {
       {/* Public Auth & Onboarding Routes */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/admin/login" element={<LoginPage isAdminPortal />} />
+      <Route
+  path="/auth/google/callback"
+  element={<GoogleCallbackPage />}
+/>
       <Route path="/signup" element={<AdminSignupPage />} />
       <Route path="/admin/signup" element={<AdminSignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -75,7 +82,6 @@ export function AppRoutes() {
       <Route path="/reset" element={<ResetPasswordPage />} />
       <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
       <Route path="/invite/accept" element={<AcceptInvitationPage />} />
-      <Route path="/set-password" element={<SetPasswordPage />} />
 
       {/* Admin Console Routes */}
       <Route
@@ -91,6 +97,9 @@ export function AppRoutes() {
         <Route path="users/invite" element={<InviteUserPage />} />
         <Route path="workspace" element={<AdminWorkspaceDomainPage />} />
         <Route path="audit-logs" element={<AdminAuditLogPage />} />
+        <Route path="email-log" element={<AdminEmailLogPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="system-health" element={<AdminSystemHealthPage />} />
       </Route>
 
       {/* Coordinator, Member, Viewer Workspace Routes */}
@@ -119,6 +128,8 @@ export function AppRoutes() {
             </RequireAuth>
           }
         />
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/reports" element={<ReportsPage />} />
         <Route path="/links" element={<LinksPage />} />
         <Route path="/links/:linkId" element={<LinkDetailPage />} />
         <Route

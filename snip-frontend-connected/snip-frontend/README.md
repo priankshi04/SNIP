@@ -61,3 +61,10 @@ npm run typecheck
 npm run build
 npm test
 ```
+
+## Sessions (cookies, not localStorage)
+The API keeps the session in `HttpOnly` cookies (`snip_access`, `snip_refresh`) that page JavaScript cannot read. The only readable cookie is
+`snip_csrf`, which `src/api/client.ts` copies into the `X-CSRF-Token` header of every POST/PUT/PATCH/DELETE. Every call also sends
+`X-Snip-Client: web`, which is how the API knows to set cookies instead of returning tokens. Sign-out calls `POST /auth/logout`.
+Keep `VITE_API_BASE_URL=/api` so the browser stays on one origin (the Vite proxy); a cross-origin API would need CORS with credentials.
+If you test over plain http on a non-localhost address, set `COOKIE_SECURE=false` in the API's `.env`.

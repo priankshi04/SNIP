@@ -160,7 +160,7 @@ export function MemberHomePage() {
                   />
                 </div>
                 <p className="mt-1 text-xs text-slate-400">
-                  Member custom aliases require 4 to 40 alphanumeric characters. Leave blank for a random 7-character code.
+                  Member custom aliases need 4 to 40 letters, numbers or hyphens. Leave blank for a random 7-character code.
                 </p>
               </div>
 

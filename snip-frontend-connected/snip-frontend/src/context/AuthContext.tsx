@@ -2,9 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import {
   apiRequest,
   clearStoredTokens,
+  endSession,
   getStoredTokens,
+  hasSession,
+  markSignedIn,
   setOnUnauthorized,
-  storeSessionTokens,
   storeSetupToken,
 } from '../api/client';
 import type {
@@ -72,14 +74,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    void endSession();            // the server ends the session and deletes the cookies; needs the CSRF cookie, so first
     clearStoredTokens();
     setSetupToken(null);
     setUser(null);
   }, []);
 
   const refreshUser = useCallback(async (): Promise<CurrentUser | null> => {
-    const { accessToken } = getStoredTokens();
-    if (!accessToken) {
+    if (!hasSession()) {
       setUser(null);
       return null;
     }
@@ -113,12 +115,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser]);
 
   const completeSessionLogin = useCallback(
-    async (tokens: SessionTokenResponse): Promise<CurrentUser> => {
-      storeSessionTokens(tokens);
+    // The API has already set the session cookies on the response that produced `_tokens` (whose values are empty here).
+    async (_tokens?: SessionTokenResponse): Promise<CurrentUser> => {
+      markSignedIn();
       setSetupToken(null);
-      const me = await apiRequest<CurrentUser>('/auth/me', {
-        tokenOverride: tokens.access_token,
-      });
+      const me = await apiRequest<CurrentUser>('/auth/me');
       setUser(me);
       upsertKnownUsers(me.tenant_id, [
         {

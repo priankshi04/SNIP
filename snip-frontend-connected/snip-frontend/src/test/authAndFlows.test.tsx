@@ -9,6 +9,7 @@ import { AdminSignupPage } from '../pages/auth/AdminSignupPage';
 import { LoginPage } from '../pages/auth/LoginPage';
 import { LinksPage } from '../pages/workspace/LinksPage';
 import { evaluatePassword, extractDomain, isPublicEmailDomain } from '../utils/password';
+import { signIn } from './helpers';
 
 function mockJsonResponse(body: unknown, status = 200) {
   return {
@@ -184,7 +185,7 @@ describe('Admin Users & Workspace Links Flows', () => {
   });
 
   it('renders admin users list and opens Disable confirmation modal', async () => {
-    localStorage.setItem('snip_access_token', 'fake-admin-token');
+    signIn();
 
     vi.stubGlobal(
       'fetch',
@@ -245,8 +246,8 @@ describe('Admin Users & Workspace Links Flows', () => {
     expect(screen.getByText('Disable Meena S?')).toBeInTheDocument();
   });
 
-  it('validates Coordinator max 3-char custom alias before submitting', async () => {
-    localStorage.setItem('snip_access_token', 'fake-token');
+  it('rejects an invalid custom alias (symbols) before submitting', async () => {
+    signIn();
     localStorage.setItem('snip_active_ws', 'ws-1');
 
     vi.stubGlobal(
@@ -281,14 +282,14 @@ describe('Admin Users & Workspace Links Flows', () => {
     fireEvent.change(screen.getByPlaceholderText('https://example.com/landing-page'), {
       target: { value: 'https://acme.in/sale' },
     });
-    fireEvent.change(screen.getByPlaceholderText('e.g. hi (1–3 chars)'), {
-      target: { value: 'toolong' },
+    fireEvent.change(screen.getByPlaceholderText('e.g. diwali-mix'), {
+      target: { value: 'bad_alias!' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Create link/i }));
 
     await waitFor(() => {
       expect(
-        screen.getByText('Coordinator custom aliases cannot exceed 3 characters.')
+        screen.getByText('Custom alias can contain only letters, numbers and single hyphens.')
       ).toBeInTheDocument();
     });
   });

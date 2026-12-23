@@ -25,6 +25,8 @@ export function WorkspacesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [peopleText, setPeopleText] = useState('');
+  const [peopleRole, setPeopleRole] = useState<'MEMBER' | 'VIEWER'>('MEMBER');
   const [creating, setCreating] = useState(false);
   const [createErr, setCreateErr] = useState<string | null>(null);
 
@@ -60,13 +62,25 @@ export function WorkspacesPage() {
         body: {
           name: name.trim(),
           description: description.trim() || null,
+          members: peopleText
+            .split(/[\s,;]+/)
+            .map((e) => e.trim().toLowerCase())
+            .filter(Boolean)
+            .map((email) => ({ email, workspace_role: peopleRole })),
         },
       });
       setWorkspaces((prev) => [ws, ...prev]);
       setCreateOpen(false);
       setName('');
       setDescription('');
+      setPeopleText('');
       showToast(`Workspace "${ws.name}" created.`, 'success');
+      if (ws.skipped_members && ws.skipped_members.length > 0) {
+        showToast(
+          `Not added (not an active person in your company): ${ws.skipped_members.join(', ')}`,
+          'error'
+        );
+      }
     } catch (err) {
       setCreateErr(err instanceof ApiError ? err.detail : 'Failed to create workspace.');
     } finally {
@@ -171,17 +185,39 @@ export function WorkspacesPage() {
                 <div className="flex items-start justify-between gap-3">
                   <h2 className="text-lg font-semibold text-slate-900">{ws.name}</h2>
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                    {user?.role === 'VIEWER'
-                      ? 'View access'
-                      : isCoordinator
-                      ? 'Owner'
-                      : 'Member'}
+                    {ws.my_role === 'VIEWER'
+                      ? 'Viewer'
+                      : ws.my_role === 'MEMBER'
+                      ? 'Member'
+                      : 'Coordinator'}
                   </span>
                 </div>
                 <p className="mt-1.5 line-clamp-2 text-sm text-slate-600">
                   {ws.description || 'No description added.'}
                 </p>
-                <div className="mt-3 text-xs text-slate-400">
+                <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600">
+                  <div>
+                    <dt className="inline text-slate-400">Links </dt>
+                    <dd className="inline font-semibold tabular-nums text-slate-800">
+                      {ws.link_count ?? 0}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="inline text-slate-400">People </dt>
+                    <dd className="inline font-semibold tabular-nums text-slate-800">
+                      {ws.member_count ?? 0}
+                    </dd>
+                  </div>
+                  {ws.coordinator_name && (
+                    <div>
+                      <dt className="inline text-slate-400">Coordinator </dt>
+                      <dd className="inline font-semibold text-slate-800">
+                        {ws.created_by === user?.user_id ? 'You' : ws.coordinator_name}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+                <div className="mt-2 text-xs text-slate-400">
                   Created {formatShortDate(ws.created_at)}
                 </div>
               </div>
@@ -264,6 +300,34 @@ export function WorkspacesPage() {
               placeholder="Seasonal promo links and partner redirects"
               className="snip-input"
             />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Initial people (optional)
+            </label>
+            <div className="flex gap-2">
+              <textarea
+                rows={2}
+                value={peopleText}
+                onChange={(e) => setPeopleText(e.target.value)}
+                placeholder="meena@acme.in, ravi@acme.in"
+                aria-label="Initial people emails"
+                className="snip-input flex-1"
+              />
+              <select
+                aria-label="Role for initial people"
+                value={peopleRole}
+                onChange={(e) => setPeopleRole(e.target.value as 'MEMBER' | 'VIEWER')}
+                className="snip-input w-28 self-start"
+              >
+                <option value="MEMBER">Member</option>
+                <option value="VIEWER">Viewer</option>
+              </select>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Work emails of active people in your company. You can add more later under People.
+            </p>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">

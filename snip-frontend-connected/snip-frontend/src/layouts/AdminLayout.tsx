@@ -1,29 +1,38 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Activity,
+  Bell,
   Building2,
   ClipboardList,
   LogOut,
+  Mail,
   Menu,
   ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
 import { SnipLogo } from '../components/SnipLogo';
+import { useUnreadCount } from '../components/useUnreadCount';
 import { useAuth } from '../context/AuthContext';
 import { extractDomain } from '../utils/password';
 
 export function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const unread = useUnreadCount(location.pathname);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const domain = user ? extractDomain(user.email) : '';
 
-  const navItems = [
+  const navItems: { to: string; label: string; icon: typeof Bell; badge?: number }[] = [
     { to: '/admin/users', label: 'Users', icon: Users },
     { to: '/admin/workspace', label: 'Workspace & domain', icon: Building2 },
     { to: '/admin/audit-logs', label: 'Audit log', icon: ClipboardList },
+    { to: '/admin/email-log', label: 'Email log', icon: Mail },
+    { to: '/admin/system-health', label: 'System health', icon: Activity },
+    { to: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unread },
   ];
 
   function handleSignOut() {
@@ -60,7 +69,15 @@ export function AdminLayout() {
                 }
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {item.label}
+                <span className="flex-1">{item.label}</span>
+                {item.badge ? (
+                  <span
+                    aria-label={`${item.badge} unread`}
+                    className="rounded-full bg-indigo-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+                  >
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                ) : null}
               </NavLink>
             );
           })}

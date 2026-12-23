@@ -24,13 +24,15 @@ type InviteErrorKind = 'expired' | 'revoked' | 'replaced'| 'used' | 'disabled' |
 function classifyInviteError(err: ApiError): InviteErrorKind {
   const msg = err.detail.toLowerCase();
 
-  if (err.status === 410 || msg.includes('expired')) return 'expired';
-  if (msg.includes('already been replaced')) return 'replaced';
+  // Every dead link is HTTP 410, so the message says which kind it is.
+  if (msg.includes('replaced')) return 'replaced';
   if (msg.includes('revoked') || msg.includes('cancelled')) return 'revoked';
   if (msg.includes('already been used') || msg.includes('awaiting invitation')) {
     return 'used';
   }
+  if (msg.includes('expired')) return 'expired';
   if (err.status === 403 || msg.includes('disabled')) return 'disabled';
+  if (err.status === 410) return 'expired';
 
   return 'invalid';
 }

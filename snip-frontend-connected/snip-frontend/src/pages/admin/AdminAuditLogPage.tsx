@@ -21,6 +21,10 @@ const ACTION_OPTIONS = [
   'USER_DISABLED',
   'USER_ENABLED',
   'USER_ROLE_CHANGED',
+  'LINK_SHARED',
+  'LINK_UPDATED',
+  'LINK_DELETED',
+  'PASSWORD_RESET_REQUESTED',
 ];
 
 export function AdminAuditLogPage() {

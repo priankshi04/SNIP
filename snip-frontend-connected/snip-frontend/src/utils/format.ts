@@ -61,3 +61,33 @@ export function formatCompanyNameFromDomain(domain: string): string {
   if (!root) return 'Workspace';
   return root.charAt(0).toUpperCase() + root.slice(1);
 }
+
+/** One readable line for a link's Activity list. */
+export function describeActivity(action: string, details: Record<string, unknown> | null): string {
+  const d = details ?? {};
+  const s = (v: unknown) => (v === null || v === undefined || v === '' ? 'none' : String(v));
+  switch (action) {
+    case 'created':
+      return 'created the link';
+    case 'destination_changed':
+      return `changed the destination\n${s(d.from)}  →  ${s(d.to)}`;
+    case 'title_changed':
+      return `changed the title\n${s(d.from)}  →  ${s(d.to)}`;
+    case 'tags_added':
+      return `added ${Array.isArray(d.tags) && d.tags.length > 1 ? 'tags' : 'tag'}\n${(d.tags as string[] | undefined)?.join(', ') ?? ''}`;
+    case 'tags_removed':
+      return `removed ${Array.isArray(d.tags) && d.tags.length > 1 ? 'tags' : 'tag'}\n${(d.tags as string[] | undefined)?.join(', ') ?? ''}`;
+    case 'owner_changed':
+      return `changed the owner\n${s(d.from)}  →  ${s(d.to)}`;
+    case 'deleted':
+      return 'moved the link to Trash';
+    case 'restored':
+      return 'restored the link from Trash';
+    case 'shared':
+      return `shared the link with ${s(d.with)}`;
+    case 'share_removed':
+      return `removed ${s(d.with)}'s access`;
+    default:
+      return action.replace(/_/g, ' ');
+  }
+}

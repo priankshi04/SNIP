@@ -7,7 +7,9 @@ import {
   useParams,
 } from 'react-router-dom';
 import {
+  Bell,
   CheckCircle2,
+  FileText,
   FolderKanban,
   Home,
   Link2,
@@ -20,6 +22,7 @@ import {
 import { apiRequest } from '../api/client';
 import { RoleBadge } from '../components/Badges';
 import { SnipLogo } from '../components/SnipLogo';
+import { useUnreadCount } from '../components/useUnreadCount';
 import { useAuth } from '../context/AuthContext';
 import type { Workspace } from '../types/api';
 import { formatCompanyNameFromDomain } from '../utils/format';
@@ -36,6 +39,7 @@ export function WorkspaceLayout() {
     () => workspaceId || localStorage.getItem('snip_active_ws') || ''
   );
   const [mobileOpen, setMobileOpen] = useState(false);
+  const unread = useUnreadCount(location.pathname);
   const [showJoinedBanner, setShowJoinedBanner] = useState(
     Boolean((location.state as { justJoined?: boolean } | null)?.justJoined)
   );
@@ -53,6 +57,10 @@ export function WorkspaceLayout() {
         } else if (list.length > 0 && !list.some((w) => w.id === selectedWsId)) {
           setSelectedWsId(list[0].id);
           localStorage.setItem('snip_active_ws', list[0].id);
+        } else if (list.length === 0) {
+          // e.g. a Viewer with only single-link shares: no workspace to point at.
+          setSelectedWsId('');
+          localStorage.removeItem('snip_active_ws');
         }
       } catch {
         // Ignore; individual pages surface errors cleanly
@@ -66,7 +74,7 @@ export function WorkspaceLayout() {
   const domain = user ? extractDomain(user.email) : '';
   const companyName = domain ? formatCompanyNameFromDomain(domain) : 'Snip';
 
-  const navItems = (() => {
+  const roleItems = (() => {
     if (user?.role === 'COORDINATOR') {
       return [
         { to: '/workspaces', label: 'Workspaces', icon: FolderKanban },
@@ -103,6 +111,12 @@ export function WorkspaceLayout() {
       { to: '/shared', label: 'Shared with me', icon: Share2 },
     ];
   })();
+
+  const navItems: { to: string; label: string; icon: typeof Bell; badge?: number }[] = [
+    ...roleItems,
+    { to: '/reports', label: 'Reports', icon: FileText },
+    { to: '/notifications', label: 'Notifications', icon: Bell, badge: unread },
+  ];
 
   function handleWorkspaceSwitch(newId: string) {
     setSelectedWsId(newId);
@@ -168,7 +182,15 @@ export function WorkspaceLayout() {
                 }
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {item.label}
+                <span className="flex-1">{item.label}</span>
+                {item.badge ? (
+                  <span
+                    aria-label={`${item.badge} unread`}
+                    className="rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+                  >
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                ) : null}
               </NavLink>
             );
           })}

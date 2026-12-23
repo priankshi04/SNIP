@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Building2,
@@ -9,24 +9,20 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { API_BASE, apiRequest, ApiError } from '../../api/client';
+import { apiRequest, ApiError } from '../../api/client';
 import { SnipLogo } from '../../components/SnipLogo';
 import { useAuth } from '../../context/AuthContext';
-import type { LoginResponse, SessionTokenResponse } from '../../types/api';
+import type { SessionTokenResponse } from '../../types/api';
 import { formatCompanyNameFromDomain } from '../../utils/format';
 import { extractDomain } from '../../utils/password';
-
+const GOOGLE_AUTH_URL = (
+  import.meta.env.VITE_GOOGLE_AUTH_URL as string | undefined
+)?.replace(/\/+$/, '') || '';
 type AuthMode = 'otp' | 'password';
-
-function isPasswordSetupResponse(
-  res: LoginResponse
-): res is Extract<LoginResponse, { requires_password_setup: true }> {
-  return 'requires_password_setup' in res && res.requires_password_setup === true;
-}
 
 export function LoginPage({ isAdminPortal = false }: { isAdminPortal?: boolean }) {
   const navigate = useNavigate();
-  const { completeSessionLogin, beginPasswordSetup } = useAuth();
+  const { completeSessionLogin } = useAuth();
 
   const [mode, setMode] = useState<AuthMode>(isAdminPortal ? 'password' : 'otp');
   const [email, setEmail] = useState('');
@@ -35,7 +31,9 @@ export function LoginPage({ isAdminPortal = false }: { isAdminPortal?: boolean }
   const [otp, setOtp] = useState('');
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  // The Google callback sends people back here with a readable reason.
+  const [error, setError] = useState<string | null>(searchParams.get('google_error'));
   const [disabledBanner, setDisabledBanner] = useState(false);
 
   const domain = extractDomain(email);
@@ -56,7 +54,7 @@ export function LoginPage({ isAdminPortal = false }: { isAdminPortal?: boolean }
     setDisabledBanner(false);
     setLoading(true);
     try {
-      const res = await apiRequest<LoginResponse>('/auth/login', {
+      const res = await apiRequest<SessionTokenResponse>('/auth/login', {
         method: 'POST',
         auth: false,
         body: {
@@ -64,12 +62,6 @@ export function LoginPage({ isAdminPortal = false }: { isAdminPortal?: boolean }
           password,
         },
       });
-
-      if (isPasswordSetupResponse(res)) {
-        beginPasswordSetup(res.access_token);
-        navigate('/set-password', { replace: true });
-        return;
-      }
 
       const me = await completeSessionLogin(res);
       routeAfterLogin(me.role);
@@ -361,7 +353,7 @@ export function LoginPage({ isAdminPortal = false }: { isAdminPortal?: boolean }
               <div className="flex-grow border-t border-slate-200" />
             </div>
             <a
-              href={`${API_BASE}/auth/google/login`}
+              href={`${GOOGLE_AUTH_URL}/auth/google/login`}
               className="snip-btn-secondary mt-2 w-full"
             >
               <KeyRound className="h-4 w-4 text-slate-500" />

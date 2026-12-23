@@ -16,12 +16,7 @@ import { apiRequest, ApiError } from '../../api/client';
 import { RoleBadge, StatusBadge } from '../../components/Badges';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
-import {
-  getInviteMetaMap,
-  saveInviteMeta,
-  upsertKnownUsers,
-  useAuth,
-} from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContext';
 import type {
   AdminUser,
   AdminUserActionResponse,
@@ -31,7 +26,7 @@ import type {
   RoleUpdateResponse,
   UserRole,
 } from '../../types/api';
-import { addHoursIso, formatRelativeTime } from '../../utils/format';
+import { formatDateTime, formatRelativeTime } from '../../utils/format';
 
 const PAGE_SIZE = 20;
 
@@ -49,16 +44,15 @@ export function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
 
-  const [inviteMetaMap, setInviteMetaMap] = useState(() => getInviteMetaMap());
-
   // Modals
   const [disableTarget, setDisableTarget] = useState<AdminUser | null>(null);
   const [roleTarget, setRoleTarget] = useState<AdminUser | null>(null);
   const [nextRole, setNextRole] = useState<UserRole>('MEMBER');
   const [resendTarget, setResendTarget] = useState<AdminUser | null>(null);
   const [resendExpiry, setResendExpiry] = useState<InviteExpiryHours>(24);
-  const [manualInviteId, setManualInviteId] = useState('');
   const [revokeTarget, setRevokeTarget] = useState<AdminUser | null>(null);
+  const [disableReason, setDisableReason] = useState('');
+  const [revokeReason, setRevokeReason] = useState('');
   const [modalBusy, setModalBusy] = useState(false);
 
   const loadUsers = useCallback(async () => {
@@ -78,24 +72,12 @@ export function AdminUsersPage() {
       );
       setUsers(data.users);
       setTotal(data.total);
-      setInviteMetaMap(getInviteMetaMap());
-      if (currentUser) {
-        upsertKnownUsers(
-          currentUser.tenant_id,
-          data.users.map((u) => ({
-            id: u.id,
-            full_name: u.full_name,
-            email: u.email,
-            role: u.role,
-          }))
-        );
-      }
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : 'Failed to load users.');
     } finally {
       setLoading(false);
     }
-  }, [offset, search, roleFilter, statusFilter, currentUser]);
+  }, [offset, search, roleFilter, statusFilter]);
 
   useEffect(() => {
     loadUsers();
@@ -107,7 +89,7 @@ export function AdminUsersPage() {
     let disabled = 0;
     for (const u of users) {
       if (u.status === 'ACTIVE') active += 1;
-      else if (u.status === 'PENDING') pending += 1;
+      else if (u.status === 'PENDING' && u.invite_status === 'SENT') pending += 1;
       else if (u.status === 'DISABLED') disabled += 1;
     }
     return { active, pending, disabled };
@@ -119,10 +101,11 @@ export function AdminUsersPage() {
     try {
       const res = await apiRequest<AdminUserActionResponse>(
         `/admin/users/${disableTarget.id}/disable`,
-        { method: 'PATCH' }
+        { method: 'PATCH', body: { reason: disableReason.trim() || null } }
       );
       showToast(res.message, 'success');
       setDisableTarget(null);
+      setDisableReason('');
       await loadUsers();
     } catch (err) {
       showToast(err instanceof ApiError ? err.detail : 'Failed to disable user.', 'error');
@@ -170,9 +153,8 @@ export function AdminUsersPage() {
 
   async function handleSendResetLink(target: AdminUser) {
     try {
-      await apiRequest<{ message: string }>('/auth/password/forgot/link', {
+      await apiRequest<{ message: string }>(`/admin/users/${target.id}/reset-link`, {
         method: 'POST',
-        body: { email: target.email },
       });
       showToast(`Password reset link sent to ${target.email}.`, 'success');
     } catch (err) {
@@ -185,35 +167,25 @@ export function AdminUsersPage() {
 
   async function handleResendInvite() {
     if (!resendTarget) return;
-    const cachedId = inviteMetaMap[resendTarget.id]?.invitationId || manualInviteId.trim();
-    if (!cachedId) {
-      showToast('Enter the invitation UUID to resend.', 'error');
-      return;
-    }
     setModalBusy(true);
     try {
-      const res = await apiRequest<InvitationCreateResponse>(
-        `/admin/users/invitations/${cachedId}/regenerate`,
+      await apiRequest<InvitationCreateResponse>(
+        `/admin/users/${resendTarget.id}/resend`,
         {
           method: 'POST',
           body: { expiry_hours: resendExpiry },
         }
       );
-      saveInviteMeta({
-        invitationId: res.invitation_id,
-        userId: resendTarget.id,
-        email: resendTarget.email,
-        fullName: resendTarget.full_name,
-        role: resendTarget.role,
-        expiryHours: res.expires_in_hours,
-        createdAt: addHoursIso(0),
-      });
-      showToast('Fresh invite link sent; old link stopped working.', 'success');
+      showToast(
+        resendTarget.invite_status === 'REVOKED'
+          ? 'New invite sent.'
+          : 'Fresh invite link sent; the old link stopped working.',
+        'success'
+      );
       setResendTarget(null);
-      setManualInviteId('');
       await loadUsers();
     } catch (err) {
-      showToast(err instanceof ApiError ? err.detail : 'Failed to resend invite.', 'error');
+      showToast(err instanceof ApiError ? err.detail : 'Failed to send invite.', 'error');
     } finally {
       setModalBusy(false);
     }
@@ -221,29 +193,15 @@ export function AdminUsersPage() {
 
   async function handleRevokeInvite() {
     if (!revokeTarget) return;
-    const cachedId = inviteMetaMap[revokeTarget.id]?.invitationId || manualInviteId.trim();
-    if (!cachedId) {
-      showToast('Enter the invitation UUID to revoke.', 'error');
-      return;
-    }
     setModalBusy(true);
     try {
-      await apiRequest(`/admin/users/invitations/${cachedId}/revoke`, {
+      await apiRequest(`/admin/users/${revokeTarget.id}/revoke`, {
         method: 'POST',
-      });
-      saveInviteMeta({
-        invitationId: cachedId,
-        userId: revokeTarget.id,
-        email: revokeTarget.email,
-        fullName: revokeTarget.full_name,
-        role: revokeTarget.role,
-        expiryHours: 24,
-        createdAt: new Date().toISOString(),
-        revoked: true,
+        body: { reason: revokeReason.trim() || null },
       });
       showToast('Invitation revoked.', 'success');
       setRevokeTarget(null);
-      setManualInviteId('');
+      setRevokeReason('');
       await loadUsers();
     } catch (err) {
       showToast(err instanceof ApiError ? err.detail : 'Failed to revoke invite.', 'error');
@@ -385,7 +343,6 @@ export function AdminUsersPage() {
                 </tr>
               ) : (
                 users.map((u) => {
-                  const meta = inviteMetaMap[u.id];
                   const isSelf = currentUser?.user_id === u.id;
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/70">
@@ -406,9 +363,14 @@ export function AdminUsersPage() {
                       <td className="px-4 py-3.5">
                         <StatusBadge
                           status={u.status}
-                          revoked={meta?.revoked}
-                          expired={meta?.expired}
+                          revoked={u.invite_status === 'REVOKED'}
+                          expired={u.invite_status === 'EXPIRED'}
                         />
+                        {u.invite_status === 'SENT' && u.invite_expires_at && (
+                          <div className="mt-1 text-[11px] text-slate-400">
+                            Link expires {formatDateTime(u.invite_expires_at)}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-xs text-slate-500">
                         {formatRelativeTime(u.last_login_at)}
@@ -438,25 +400,30 @@ export function AdminUsersPage() {
                             </button>
                           )}
 
-                          {u.status === 'PENDING' && (
+                          {u.status === 'PENDING' && u.invite_status === 'REVOKED' && (
+                            <button
+                              type="button"
+                              onClick={() => setResendTarget(u)}
+                              className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              Invite again
+                            </button>
+                          )}
+
+                          {u.status === 'PENDING' && u.invite_status !== 'REVOKED' && (
                             <>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setResendTarget(u);
-                                  setManualInviteId(meta?.invitationId || '');
-                                }}
+                                onClick={() => setResendTarget(u)}
                                 className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
                               >
                                 <RefreshCw className="h-3.5 w-3.5" />
-                                Resend
+                                {u.invite_status === 'EXPIRED' ? 'Resend invite' : 'Resend'}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setRevokeTarget(u);
-                                  setManualInviteId(meta?.invitationId || '');
-                                }}
+                                onClick={() => setRevokeTarget(u)}
                                 className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
                               >
                                 <Ban className="h-3.5 w-3.5" />
@@ -542,7 +509,7 @@ export function AdminUsersPage() {
         <div className="snip-card p-4">
           <div className="text-xs font-semibold text-slate-900">Send reset link</div>
           <p className="mt-1 text-xs text-slate-500">
-            Emails a 15-minute one-time password reset link to an active user and revokes sessions upon completion.
+            Emails a 30-minute, single-use password reset link to an active user. Using it signs them out everywhere else.
           </p>
         </div>
       </div>
@@ -550,7 +517,7 @@ export function AdminUsersPage() {
       {/* Disable user modal matching PDF p8 */}
       <Modal
         open={Boolean(disableTarget)}
-        onClose={() => setDisableTarget(null)}
+        onClose={() => { setDisableTarget(null); setDisableReason(''); }}
         title={`Disable ${disableTarget?.full_name || 'user'}?`}
         subtitle={disableTarget?.email}
       >
@@ -566,6 +533,23 @@ export function AdminUsersPage() {
               <li>Their existing short links stay live and keep redirecting.</li>
               <li>If you re-enable them later, they keep their role and password.</li>
             </ul>
+          </div>
+          <div>
+            <label
+              htmlFor="disable-reason"
+              className="mb-1.5 block text-sm font-medium text-slate-700"
+            >
+              Reason <span className="font-normal text-slate-400">(saved to the audit log)</span>
+            </label>
+            <input
+              id="disable-reason"
+              type="text"
+              value={disableReason}
+              onChange={(e) => setDisableReason(e.target.value)}
+              maxLength={300}
+              placeholder="e.g. Left the company"
+              className="snip-input"
+            />
           </div>
           <div className="flex justify-end gap-2">
             <button
@@ -634,25 +618,18 @@ export function AdminUsersPage() {
       <Modal
         open={Boolean(resendTarget)}
         onClose={() => setResendTarget(null)}
-        title={`Resend invite to ${resendTarget?.full_name || ''}`}
-        subtitle="Older invite links stop working immediately. Up to 5 resends per person per day."
+        title={
+          resendTarget?.invite_status === 'REVOKED'
+            ? `Invite ${resendTarget?.full_name || ''} again`
+            : `Resend invite to ${resendTarget?.full_name || ''}`
+        }
+        subtitle={
+          resendTarget?.invite_status === 'REVOKED'
+            ? `A fresh one-time link goes to ${resendTarget?.email}.`
+            : 'Older invite links stop working immediately. Up to 5 resends per person per day.'
+        }
       >
         <div className="space-y-4">
-          {!inviteMetaMap[resendTarget?.id || '']?.invitationId && (
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                Invitation ID (from invite creation response)
-              </label>
-              <input
-                type="text"
-                value={manualInviteId}
-                onChange={(e) => setManualInviteId(e.target.value)}
-                placeholder="Paste invitation UUID"
-                className="snip-input font-mono text-xs"
-              />
-            </div>
-          )}
-
           <div>
             <label className="mb-2 block text-sm font-medium text-slate-700">
               Expires after
@@ -689,7 +666,7 @@ export function AdminUsersPage() {
               disabled={modalBusy}
               className="snip-btn-primary"
             >
-              {modalBusy ? 'Sending...' : 'Resend invite'}
+              {modalBusy ? 'Sending...' : resendTarget?.invite_status === 'REVOKED' ? 'Send invite' : 'Resend invite'}
             </button>
           </div>
         </div>
@@ -698,25 +675,28 @@ export function AdminUsersPage() {
       {/* Revoke invite modal */}
       <Modal
         open={Boolean(revokeTarget)}
-        onClose={() => setRevokeTarget(null)}
+        onClose={() => { setRevokeTarget(null); setRevokeReason(''); }}
         title={`Revoke invite for ${revokeTarget?.full_name || ''}?`}
         subtitle="The link stops working immediately and shows a cancelled notice."
       >
         <div className="space-y-4">
-          {!inviteMetaMap[revokeTarget?.id || '']?.invitationId && (
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-700">
-                Invitation ID
-              </label>
-              <input
-                type="text"
-                value={manualInviteId}
-                onChange={(e) => setManualInviteId(e.target.value)}
-                placeholder="Paste invitation UUID"
-                className="snip-input font-mono text-xs"
-              />
-            </div>
-          )}
+          <div>
+            <label
+              htmlFor="revoke-reason"
+              className="mb-1.5 block text-sm font-medium text-slate-700"
+            >
+              Reason <span className="font-normal text-slate-400">(saved to the audit log)</span>
+            </label>
+            <input
+              id="revoke-reason"
+              type="text"
+              value={revokeReason}
+              onChange={(e) => setRevokeReason(e.target.value)}
+              maxLength={300}
+              placeholder="e.g. Wrong team"
+              className="snip-input"
+            />
+          </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
