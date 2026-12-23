@@ -1,1 +1,0 @@
-# Database schema management is handled by Alembic.

@@ -14,12 +14,10 @@ from app.models import (
     User,
     WorkspaceMember,
     Invitation,
-    EmailVerification,
     AuditLog,
     UserSession,
     SessionRefreshToken,
     AuthChallenge,
-    UserAuthenticator,
     ExternalIdentity
 )
 # Alembic configuration

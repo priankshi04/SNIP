@@ -4,6 +4,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     String,
+    Text,
     Boolean,
     DateTime,
     ForeignKey,
@@ -14,7 +15,7 @@ from sqlalchemy import (
     func
 )
 
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -129,7 +130,17 @@ class Link(Base):
         server_default="false"
     )
 
-    # Soft deletion timestamp
+    # Optional human title and tags (PRD FRL1)
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    tags: Mapped[list[str]] = mapped_column(
+        ARRAY(Text),
+        nullable=False,
+        default=list,
+        server_default="{}"
+    )
+
+    # Soft deletion timestamp (= in Trash)
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True

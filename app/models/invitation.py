@@ -32,7 +32,7 @@ class Invitation(Base):
         index=True
     )
 
-    # Legacy column retained temporarily for existing records.
+    #  column retained temporarily for existing records which is replaced by link.
     temp_password_hash: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True
@@ -43,17 +43,17 @@ class Invitation(Base):
         String(64),
         nullable=True
     )
-
+#Chosen by the admin: 24, 48 or 168 hours.
     expires_at: Mapped[DateTime] = mapped_column(
         DateTime(timezone=True),
         nullable=False
     )
-
+# Set when the person accepts.
     used_at: Mapped[DateTime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True
     )
-
+# REVOKED (the admin cancelled) or REPLACED (a newer invite superseded it).
     revoked_at: Mapped[DateTime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True

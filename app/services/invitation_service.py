@@ -17,13 +17,12 @@ from app.models.audit_log import AuditLog
 
 from app.core.config import settings
 from app.core.security import hash_password
-from app.services.email_service import send_magic_link_email
+from app.core.password_policy import enforce_password_policy
+from app.services.email_service import send_invite_email
 from app.services.session_service import issue_login_tokens
 
 
-# --------------------------------------------------
 # TOKEN GENERATION
-# --------------------------------------------------
 
 def generate_invitation_token() -> str:
     return secrets.token_urlsafe(48)
@@ -40,9 +39,8 @@ def build_invitation_link(raw_token: str) -> str:
     )
 
 
-# --------------------------------------------------
 # TENANT CONTEXT
-# --------------------------------------------------
+
 
 def establish_tenant_context(db: Session, tenant_id):
     db.info["tenant_id"] = str(tenant_id)
@@ -59,9 +57,8 @@ def establish_tenant_context(db: Session, tenant_id):
     )
 
 
-# --------------------------------------------------
+
 # INVITATION AUTHORIZATION
-# --------------------------------------------------
 
 
 def validate_invitation_permission(
@@ -95,22 +92,23 @@ def validate_invitation_state(
     invitation: Invitation,
     now: datetime
 ):
+    #Every dead link is HTTP 410 with a message that says which kind.
     if invitation.used_at is not None:
         raise HTTPException(
-            status_code=409,
+            status_code=410,
             detail="This invitation has already been used."
         )
 
     if invitation.revoked_at is not None:
         if invitation.revocation_reason == "REPLACED":
             raise HTTPException(
-                status_code=409,
-                detail="This invitation has already been replaced."
+                status_code=410,
+                detail="This invitation has already been replaced by a newer one."
             )
 
         raise HTTPException(
-            status_code=409,
-            detail="This invitation has been revoked."
+            status_code=410,
+            detail="This invitation was revoked."
         )
 
     if invitation.expires_at <= now:
@@ -120,17 +118,16 @@ def validate_invitation_state(
         )
 
 
-# --------------------------------------------------
-# CREATE INVITATION
-# --------------------------------------------------
 
+# CREATE INVITATION
 def create_invitation(
     db: Session,
     current_user: User,
     full_name: str,
     email: str,
     role: str,
-    expiry_hours: int = 24
+    expiry_hours: int = 24,
+    note: str | None = None
 ):
     email = email.lower().strip()
 
@@ -161,32 +158,60 @@ def create_invitation(
             detail="Email domain does not match your company domain."
         )
 
-    existing_user = db.query(User).filter(
-        User.email == email
-    ).first()
-
-    if existing_user:
-        raise HTTPException(
-            status_code=409,
-            detail="A user with this email already exists."
-        )
+    existing_user = db.query(User).filter(User.email == email).first()
 
     now = datetime.now(timezone.utc)
+
+    if existing_user:
+        # "Invite again": a person whose invite was revoked or expired and who
+        # never joined can be invited afresh. Anyone else is a real duplicate.
+        live_invite = None
+        if (
+            existing_user.tenant_id == current_user.tenant_id
+            and existing_user.status == "PENDING"
+            and existing_user.password_hash is None
+        ):
+            live_invite = db.query(Invitation).filter(
+                Invitation.user_id == existing_user.id,
+                Invitation.used_at.is_(None),
+                Invitation.revoked_at.is_(None),
+                Invitation.expires_at > now
+            ).first()
+
+        reinvitable = (
+            existing_user.tenant_id == current_user.tenant_id
+            and existing_user.status == "PENDING"
+            and existing_user.password_hash is None
+            and live_invite is None
+        )
+
+        if not reinvitable:
+            raise HTTPException(
+                status_code=409,
+                detail="A user with this email already exists."
+            )
+
     raw_token = generate_invitation_token()
 
     try:
-        new_user = User(
-            tenant_id=current_user.tenant_id,
-            full_name=full_name,
-            email=email,
-            password_hash=None,
-            role=role,
-            status="PENDING",
-            is_email_verified=False
-        )
+        if existing_user:
+            new_user = existing_user
+            new_user.full_name = full_name
+            new_user.role = role
+            new_user.is_email_verified = False
+        else:
+            new_user = User(
+                tenant_id=current_user.tenant_id,
+                full_name=full_name,
+                email=email,
+                password_hash=None,
+                role=role,
+                status="PENDING",
+                is_email_verified=False
+            )
 
-        db.add(new_user)
-        db.flush()
+            db.add(new_user)
+            db.flush()
 
         invitation = Invitation(
             user_id=new_user.id,
@@ -222,10 +247,16 @@ def create_invitation(
     invitation_link = build_invitation_link(raw_token)
 
     try:
-        send_magic_link_email(
+        send_invite_email(
             recipient=email,
             link=invitation_link,
-            purpose="USER_INVITATION"
+            first_name=full_name,
+            inviter_name=current_user.full_name,
+            company=tenant.name,
+            role=role,
+            expires_at=invitation.expires_at,
+            note=note,
+            company_id=current_user.tenant_id
         )
 
     except Exception as exc:
@@ -249,9 +280,7 @@ def create_invitation(
     }
 
 
-# --------------------------------------------------
 # REGENERATE / RESEND INVITATION
-# --------------------------------------------------
 
 def regenerate_invitation(
     db: Session,
@@ -386,11 +415,18 @@ def regenerate_invitation(
 
     invitation_link = build_invitation_link(raw_token)
 
+    tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
+
     try:
-        send_magic_link_email(
+        send_invite_email(
             recipient=invited_user.email,
             link=invitation_link,
-            purpose="USER_INVITATION"
+            first_name=invited_user.full_name,
+            inviter_name=current_user.full_name,
+            company=tenant.name if tenant else "your company",
+            role=invited_user.role,
+            expires_at=new_invitation.expires_at,
+            company_id=current_user.tenant_id
         )
 
     except Exception as exc:
@@ -412,10 +448,8 @@ def regenerate_invitation(
     }
 
 
-# --------------------------------------------------
-# REVOKE INVITATION
-# --------------------------------------------------
 
+# REVOKE INVITATION
 def revoke_invitation(
     db: Session,
     current_user: User,
@@ -509,10 +543,8 @@ def revoke_invitation(
         raise
 
 
-# --------------------------------------------------
-# VERIFY INVITATION EMAIL
-# --------------------------------------------------
 
+# VERIFY INVITATION EMAIL
 def verify_invitation(
     db: Session,
     raw_token: str
@@ -588,55 +620,14 @@ def verify_invitation(
         raise
 
 
-# --------------------------------------------------
+
 # ACCEPT INVITATION / SET PASSWORD
-# --------------------------------------------------
-
-def validate_invitation_password(new_password: str):
-    if len(new_password) < 12:
-        raise HTTPException(
-            status_code=400,
-            detail="Password must contain at least 12 characters."
-        )
-
-    if len(new_password.encode("utf-8")) > 72:
-        raise HTTPException(
-            status_code=400,
-            detail="Password cannot exceed 72 UTF-8 bytes."
-        )
-
-    if not re.search(r"[A-Z]", new_password):
-        raise HTTPException(
-            status_code=400,
-            detail="Password must contain an uppercase letter."
-        )
-
-    if not re.search(r"[a-z]", new_password):
-        raise HTTPException(
-            status_code=400,
-            detail="Password must contain a lowercase letter."
-        )
-
-    if not re.search(r"\d", new_password):
-        raise HTTPException(
-            status_code=400,
-            detail="Password must contain a number."
-        )
-
-    if not re.search(r"[^A-Za-z0-9]", new_password):
-        raise HTTPException(
-            status_code=400,
-            detail="Password must contain a special character."
-        )
-
 
 def accept_invitation(
     db: Session,
     raw_token: str,
     new_password: str
 ):
-    validate_invitation_password(new_password)
-
     token_hash = hash_invitation_token(raw_token)
     now = datetime.now(timezone.utc)
 
@@ -677,12 +668,17 @@ def accept_invitation(
                 detail="This user is not awaiting invitation acceptance."
             )
 
-        if not user.is_email_verified:
-            raise HTTPException(
-                status_code=403,
-                detail="Please verify your invitation email first."
-            )
+        tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).first()
 
+        enforce_password_policy(
+            new_password,
+            email=user.email,
+            full_name=user.full_name,
+            company=tenant.name if tenant else None
+        )
+
+        # The invite link was delivered to this inbox, which proves the email.
+        user.is_email_verified = True
         user.password_hash = hash_password(new_password)
         user.status = "ACTIVE"
 
@@ -720,3 +716,124 @@ def accept_invitation(
     except Exception:
         db.rollback()
         raise
+
+
+
+
+# BY-USER HELPERS (the admin UI never handles invitation UUIDs)
+
+def latest_invitations(db: Session, user_ids) -> dict:
+    #Newest invitation per user (the newest invite wins )
+    ids = list(user_ids)
+    if not ids:
+        return {}
+
+    rows = (
+        db.query(Invitation)
+        .filter(Invitation.user_id.in_(ids))
+        .order_by(Invitation.user_id, Invitation.created_at.desc())
+        .distinct(Invitation.user_id)
+        .all()
+    )
+    return {inv.user_id: inv for inv in rows}
+
+
+def invite_status_for(user: User, invitation: Invitation | None, now: datetime) -> str | None:
+    #SENT / EXPIRED / REVOKED for a person who has not joined, else None.
+    if invitation is None or user.status != "PENDING" or invitation.used_at is not None:
+        return None
+    if invitation.revoked_at is not None:
+        return "REVOKED"
+    if invitation.expires_at <= now:
+        return "EXPIRED"
+    return "SENT"
+
+
+def attach_invite_info(db: Session, users: list[User]) -> list[User]:
+    #Decorate users with invite_status / invitation_id / invite_expires_at.
+    now = datetime.now(timezone.utc)
+    latest = latest_invitations(db, [u.id for u in users])
+
+    for u in users:
+        inv = latest.get(u.id)
+        u.invite_status = invite_status_for(u, inv, now)
+        u.invitation_id = inv.id if inv and u.invite_status else None
+        u.invite_expires_at = inv.expires_at if inv and u.invite_status else None
+
+    return users
+
+
+def _tenant_user_or_404(db: Session, current_user: User, user_id) -> User:
+    user = db.query(User).filter(User.id == user_id,User.tenant_id == current_user.tenant_id).first()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found in this workspace")
+
+    return user
+
+
+def resend_invitation_for_user(
+    db: Session,
+    current_user: User,
+    user_id,
+    expiry_hours: int = 24
+):
+
+    #Resend (sent / expired invites) or "Invite again" (revoked invites) for a
+    #person, found by user id.
+
+    if current_user.role != "ADMIN":
+        raise HTTPException(status_code=403, detail="Only administrators can manage invitations.")
+
+    user = _tenant_user_or_404(db, current_user, user_id)
+    invitation = latest_invitations(db, [user.id]).get(user.id)
+
+    if user.status != "PENDING" or invitation is None or invitation.used_at is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Only people who have not joined yet can receive an invite."
+        )
+
+    if invitation.revoked_at is not None and invitation.revocation_reason != "REPLACED":
+        return create_invitation(
+            db=db,
+            current_user=current_user,
+            full_name=user.full_name,
+            email=user.email,
+            role=user.role,
+            expiry_hours=expiry_hours
+        )
+
+    return regenerate_invitation(
+        db=db,
+        current_user=current_user,
+        invitation_id=invitation.id,
+        expiry_hours=expiry_hours
+    )
+
+
+def revoke_invitation_for_user(db: Session, current_user: User, user_id, reason: str | None = None):
+    if current_user.role != "ADMIN":
+        raise HTTPException(status_code=403, detail="Only administrators can manage invitations.")
+
+    user = _tenant_user_or_404(db, current_user, user_id)
+    invitation = latest_invitations(db, [user.id]).get(user.id)
+
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation not found.")
+
+    result = revoke_invitation(db=db, current_user=current_user, invitation_id=invitation.id)
+
+    if reason and reason.strip():
+        db.add(
+            AuditLog(
+                tenant_id=current_user.tenant_id,
+                actor_user_id=current_user.id,
+                target_user_id=user.id,
+                action="INVITATION_REVOKE_REASON",
+                details={"reason": reason.strip(), "invitation_id": str(invitation.id)}
+            )
+        )
+        db.commit()
+
+    return result

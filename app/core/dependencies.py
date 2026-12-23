@@ -3,28 +3,40 @@ import uuid #used to uniquely identify information in computer systems
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from jose import JWTError
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
+from app.core import session_cookies
 from app.core.security import decode_token
 from app.models.user import User
 from app.models.user_session import UserSession
+from app.services.rate_limit_service import enforce_user_rate_limit
 
 
-bearer_scheme = HTTPBearer() #creates a security rule in FastAPI that automatically
+bearer_scheme = HTTPBearer(auto_error=False) #creates a security rule in FastAPI that automatically
 # checks incoming requests for an Authorization: Bearer <token> header
 
 
 def get_current_user(
+    request: Request,
+    response: Response,
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db)
 ):
-
-    token = credentials.credentials
+    # An Authorization header wins. Otherwise the web client's HttpOnly cookie is used, and a state-changing request
+    # authenticated that way must carry the CSRF token (core/session_cookies.py).
+    if credentials is not None:
+        token = credentials.credentials
+    else:
+        token = request.cookies.get(session_cookies.ACCESS_COOKIE)
+        if not token:
+            # the web client's access cookie simply expires: 401 makes it refresh; other clients keep the old 403
+            raise HTTPException(status_code=401 if session_cookies.is_web(request) else 403, detail="Not authenticated")
+        session_cookies.require_csrf(request)
     #open and reading the token
 
     try:
@@ -41,7 +53,7 @@ def get_current_user(
         raise HTTPException(status_code=401,detail="Invalid or expired token.")
         # Store authenticated tenant context in SQLAlchemy session.
         # The after_begin event applies it to every transaction.
-    db.info["tenant_id"] = str(tenant_id)
+    db.info["tenant_id"] = str(tenant_id) #rls
 # LOad User
     user = db.query(User).filter(User.id == user_id, User.tenant_id==tenant_id).first() #to check is the user is in the database
     if not user:
@@ -93,11 +105,15 @@ def get_current_user(
     user_session.last_activity_at = now
     db.commit()
 
+    # Authenticated API: 120 requests / minute / user (fails open).
+    enforce_user_rate_limit(user.id, response)
+
     return user
 
 
 def require_admin(current_user: User = Depends(get_current_user)):
     if current_user.role != "ADMIN":
         raise HTTPException(status_code=403,detail="Admin access required")
+
     return current_user
 

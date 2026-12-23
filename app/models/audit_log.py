@@ -17,6 +17,11 @@ class AuditLog(Base):
 
     __tablename__ = "audit_logs"
 
+    # Do not use INSERT ... RETURNING for server defaults: RETURNING must also
+    # pass the SELECT policy, which is admin-only, while audit rows are appended
+    # by non-admins too (e.g. an invitee accepting their invite).
+    __mapper_args__ = {"eager_defaults": False}
+
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         primary_key=True,

@@ -1,11 +1,12 @@
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker, Session
 from app.core.config import settings
-
+#how every request talk to postgres
 
 # Create PostgreSQL engine
-engine = create_engine(settings.DATABASE_URL,pool_pre_ping=True)
-
+#  a connection pool of 20. A small overflow keeps a request that needs
+# a second connection (rate limiter) from starving when the pool is busy.
+engine = create_engine(settings.DATABASE_URL,pool_pre_ping=True,pool_size=20,max_overflow=5,pool_timeout=10,)
 
 # Create database session factory
 SessionLocal = sessionmaker(bind=engine,autoflush=False,autocommit=False)
@@ -34,13 +35,7 @@ def set_database_context(session, transaction, connection):
 
     if user_role:
         connection.execute(
-            text("""
-                SELECT set_config(
-                    'app.current_user_role',
-                    :user_role,
-                    true
-                )
-            """),
+            text("""SELECT set_config('app.current_user_role',:user_role,true )"""),
             {"user_role": user_role}
         )
 
@@ -48,10 +43,10 @@ def set_database_context(session, transaction, connection):
 # Database dependency
 def get_db():
 
-    db = SessionLocal()
+    db = SessionLocal()   # new session for this request
 
     try:
-        yield db
+        yield db   # your route uses it
 
     finally:
-        db.close()
+        db.close()  # returns the connection to the pool

@@ -19,6 +19,7 @@ from app.services.otp_service import (
 
 from app.services.email_service import send_otp_email
 from app.services.session_service import issue_login_tokens
+from app.services.rate_limit_service import enforce_auth_rate_limit, get_client_ip
 
 
 router = APIRouter(
@@ -31,10 +32,12 @@ router = APIRouter(
 @router.post("/request", response_model=OTPRequestResponse)
 def request_login_otp(
     data: OTPRequest,
+    request: Request,
     db: Session = Depends(get_db)
 ):
 
     email = str(data.email).lower().strip()
+    enforce_auth_rate_limit(request, email)
 
     user = db.query(User).filter(
         User.email == email
@@ -63,7 +66,8 @@ def request_login_otp(
         send_otp_email(
             recipient=email,
             otp=otp,
-            purpose="EMAIL_LOGIN"
+            purpose="EMAIL_LOGIN",
+            company_id=user.tenant_id
         )
     except Exception:
         # Invalidate the challenge if email delivery fails.
@@ -101,6 +105,6 @@ def verify_login_otp(data: OTPVerify,request: Request,db: Session = Depends(get_
         raise HTTPException(status_code=401,detail="Invalid or expired sign-in code.")
 
     user_agent = request.headers.get("user-agent")
-    ip_address = request.client.host if request.client else None
+    ip_address = get_client_ip(request)
 
     return issue_login_tokens(user=user,db=db,ip_address=ip_address,user_agent=user_agent)

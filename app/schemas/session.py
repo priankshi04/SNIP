@@ -2,7 +2,8 @@ from pydantic import BaseModel, Field
 
 
 class RefreshTokenRequest(BaseModel):
-    refresh_token: str = Field(min_length=20)
+    # optional: the web client sends it in the snip_refresh cookie instead
+    refresh_token: str | None = Field(default=None, min_length=20)
 
 
 class SessionTokenResponse(BaseModel):

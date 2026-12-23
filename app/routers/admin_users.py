@@ -1,11 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.services.invitation_service import (
+    attach_invite_info,
     create_invitation,
     regenerate_invitation,
-    revoke_invitation
+    resend_invitation_for_user,
+    revoke_invitation,
+    revoke_invitation_for_user
 )
-from app.services.password_reset_service import revoke_user_sessions
+from app.services.password_reset_service import revoke_user_sessions, send_reset_link_to_user
 from app.schemas.invitation import (
     InvitationCreateRequest,
     InvitationCreateResponse,
@@ -26,6 +29,7 @@ from app.core.dependencies import (
 from app.models.user import User
 from app.models.invitation import Invitation
 from app.models.audit_log import AuditLog
+from app.messaging.events import record_event
 
 from app.schemas.admin_users import (
     AdminUserResponse,
@@ -33,6 +37,7 @@ from app.schemas.admin_users import (
     AdminUserActionResponse,
 )
 
+from app.schemas.admin_users import DisableUserRequest, ResendInviteRequest, RevokeInviteRequest
 from app.schemas.role_management import (
     RoleUpdateRequest,
     RoleUpdateResponse,
@@ -59,7 +64,8 @@ def invite_user(
         full_name=request.full_name,
         email=str(request.email),
         role=request.role,
-        expiry_hours=request.expiry_hours
+        expiry_hours=request.expiry_hours,
+        note=request.note
     )
 
 #to regenerate invitation
@@ -161,7 +167,7 @@ def list_workspace_users(
         "total": total,
         "limit": limit,
         "offset": offset,
-        "users": users,
+        "users": attach_invite_info(db, users),
     }
 
 #to get the specific user using ids
@@ -183,7 +189,7 @@ def get_workspace_user(
             detail="User not found in this workspace",
         )
 
-    return user
+    return attach_invite_info(db, [user])[0]
 
 # to disable the user using id
 @router.patch(
@@ -192,6 +198,7 @@ def get_workspace_user(
 )
 def disable_workspace_user(
     user_id: UUID,
+    request: DisableUserRequest | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
@@ -264,10 +271,23 @@ def disable_workspace_user(
                 "email": user.email,
                 "role": user.role,
                 "revoked_invitations": len(outstanding_invitations),
+                "reason": (request.reason.strip() if request and request.reason else None),
             },
         )
 
         db.add(audit)
+
+        # Event: the session revoker signs them out everywhere, Coordinators get an in-app notice.
+        coordinators = db.query(User.id).filter(
+            User.tenant_id == current_user.tenant_id,
+            User.role == "COORDINATOR",
+            User.status == "ACTIVE",
+        ).all()
+        record_event(db, "user.disabled", current_user.tenant_id, {
+            "user_id": str(user.id), "name": user.full_name, "email": user.email, "role": user.role,
+            "by_id": str(current_user.id), "by_name": current_user.full_name,
+            "notify_user_ids": [str(c[0]) for c in coordinators],
+        })
         db.commit()
         db.refresh(user)
 
@@ -428,3 +448,72 @@ def update_user_role(
         "previous_role": previous_role,
         "new_role": user.role,
     }
+
+
+# "Send reset link": for active users who are locked out, e-mails a 30-minute,
+# single-use password reset link (PRD FRA6). The link itself is never returned.
+@router.post("/{user_id}/reset-link", status_code=200)
+def send_user_reset_link(
+    user_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    user = db.query(User).filter(
+        User.id == user_id,
+        User.tenant_id == current_user.tenant_id,
+    ).first()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found in this workspace")
+
+    if user.status != "ACTIVE" or not user.is_email_verified:
+        raise HTTPException(
+            status_code=409,
+            detail="Reset links can only be sent to active users.",
+        )
+
+    send_reset_link_to_user(user, db)
+
+    db.add(
+        AuditLog(
+            tenant_id=current_user.tenant_id,
+            actor_user_id=current_user.id,
+            target_user_id=user.id,
+            action="PASSWORD_RESET_LINK_SENT",
+            details={"email": user.email},
+        )
+    )
+    db.commit()
+
+    return {"message": "Password reset link sent.", "expires_in_minutes": 30}
+
+
+# Resend / "Invite again" by user id - no invitation UUID needed (PRD API surface).
+@router.post("/{user_id}/resend", response_model=InvitationCreateResponse)
+def resend_invite_for_user(
+    user_id: UUID,
+    request: ResendInviteRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    return resend_invitation_for_user(
+        db=db,
+        current_user=current_user,
+        user_id=user_id,
+        expiry_hours=request.expiry_hours if request else 24
+    )
+
+
+@router.post("/{user_id}/revoke")
+def revoke_invite_for_user(
+    user_id: UUID,
+    request: RevokeInviteRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    return revoke_invitation_for_user(
+        db=db,
+        current_user=current_user,
+        user_id=user_id,
+        reason=request.reason if request else None
+    )

@@ -10,13 +10,15 @@ from app.core.config import settings
 from app.models.auth_challenge import AuthChallenge
 
 
+# PRD FRA1 / email templates: every OTP lives 10 minutes.
 OTP_EXPIRY_MINUTES = {
     "EMAIL_VERIFICATION": 10,
-    "EMAIL_LOGIN": 5,
+    "EMAIL_LOGIN": 10,
     "PASSWORD_RESET_OTP": 10
 }
 
-OTP_MAX_ATTEMPTS = 6
+#  5 attempts, then a new code is required.
+OTP_MAX_ATTEMPTS = 5
 
 SUPPORTED_PURPOSES = {
     "EMAIL_VERIFICATION",
@@ -29,7 +31,7 @@ SUPPORTED_PURPOSES = {
 # GENERATE OTP
 
 def generate_otp() -> str:
-    return f"{secrets.randbelow(1000000):06d}"
+    return f"{secrets.randbelow(1000000):06d}" #cryptographic method to genratae rn pads it to six digits
 
 
 
@@ -38,35 +40,19 @@ def generate_otp() -> str:
 
 def hash_otp(otp: str, purpose: str, email: str) -> str:
 
-    message = f"{purpose}:{email.lower()}:{otp}".encode("utf-8")
+    message = f"{purpose}:{email.lower()}:{otp}".encode("utf-8") # to store the hash version so that nobody can reverse it
 
-    return hmac.new(
-        settings.SECRET_KEY.encode("utf-8"),
-        message,
-        hashlib.sha256
-    ).hexdigest()
+    return hmac.new(settings.SECRET_KEY.encode("utf-8"),message,hashlib.sha256).hexdigest()
 
 
 # VERIFY OTP HASH
 
 
-def verify_otp_hash(
-    entered_otp: str,
-    stored_hash: str,
-    purpose: str,
-    email: str
-) -> bool:
+def verify_otp_hash(entered_otp: str,stored_hash: str,purpose: str,email: str) -> bool:
 
-    expected_hash = hash_otp(
-        entered_otp,
-        purpose,
-        email
-    )
+    expected_hash = hash_otp(entered_otp,purpose,email)
 
-    return hmac.compare_digest(
-        expected_hash,
-        stored_hash
-    )
+    return hmac.compare_digest(expected_hash,stored_hash)
 
 
 

@@ -19,58 +19,22 @@ depends_on = None
 def upgrade():
 
     # 1. Add workspace metadata columns.
-    op.add_column(
-        "workspaces",
-        sa.Column("description", sa.Text(), nullable=True)
-    )
+    op.add_column("workspaces",sa.Column("description", sa.Text(), nullable=True))
 
-    op.add_column(
-        "workspaces",
-        sa.Column(
-            "created_by",
-            postgresql.UUID(as_uuid=True),
-            nullable=True
-        )
-    )
+    op.add_column("workspaces",sa.Column("created_by",postgresql.UUID(as_uuid=True),nullable=True))
 
-    op.add_column(
-        "workspaces",
-        sa.Column(
-            "archived_at",
-            sa.DateTime(timezone=True),
-            nullable=True
-        )
-    )
+    op.add_column("workspaces",sa.Column("archived_at",sa.DateTime(timezone=True),nullable=True))
 
     # 2. Add creator foreign key and index.
-    op.create_foreign_key(
-        "workspaces_created_by_fkey",
-        "workspaces",
-        "users",
-        ["created_by"],
-        ["id"],
-        ondelete="SET NULL"
-    )
+    op.create_foreign_key("workspaces_created_by_fkey","workspaces","users",["created_by"],["id"],ondelete="SET NULL")
 
-    op.create_index(
-        "ix_workspaces_created_by",
-        "workspaces",
-        ["created_by"]
-    )
+    op.create_index("ix_workspaces_created_by","workspaces",["created_by"])
 
     # 3. Add composite unique constraint to users.
-    op.create_unique_constraint(
-        "uq_user_id_tenant",
-        "users",
-        ["id", "tenant_id"]
-    )
+    op.create_unique_constraint("uq_user_id_tenant","users",["id", "tenant_id"])
 
     # 4. Create workspace_members.
-    op.create_table(
-        "workspace_members",
-
-        sa.Column(
-            "workspace_id",
+    op.create_table("workspace_members",sa.Column("workspace_id",
             postgresql.UUID(as_uuid=True),
             nullable=False
         ),
@@ -87,30 +51,13 @@ def upgrade():
             nullable=False
         ),
 
-        sa.Column(
-            "workspace_role",
-            sa.String(length=20),
-            nullable=False
-        ),
+        sa.Column("workspace_role",sa.String(length=20),nullable=False),
 
-        sa.Column(
-            "added_by_user_id",
-            postgresql.UUID(as_uuid=True),
-            nullable=True
-        ),
+        sa.Column("added_by_user_id",postgresql.UUID(as_uuid=True),nullable=True),
 
-        sa.Column(
-            "added_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False
-        ),
+        sa.Column("added_at",sa.DateTime(timezone=True),server_default=sa.text("now()"),nullable=False),
 
-        sa.PrimaryKeyConstraint(
-            "workspace_id",
-            "user_id",
-            name="pk_workspace_members"
-        ),
+        sa.PrimaryKeyConstraint("workspace_id","user_id",name="pk_workspace_members"),
 
         sa.ForeignKeyConstraint(
             ["workspace_id", "tenant_id"],

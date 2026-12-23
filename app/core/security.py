@@ -57,11 +57,7 @@ def create_access_token(user, session_id: str) -> str:
         "exp": expires_at
     }
 
-    return jwt.encode(
-        payload,
-        settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM
-    ) #bearer states the server that a JWT token is attached
+    return jwt.encode(payload,settings.SECRET_KEY,algorithm=settings.ALGORITHM) #bearer states the server that a JWT token is attached
 
 
 
@@ -69,30 +65,6 @@ def create_access_token(user, session_id: str) -> str:
 
 def decode_token(token: str) -> dict: # to create temp sig using the header and sign passed in the token
     # also cheks the exp time that we put into the payload
-    return jwt.decode(
-        token,
-        settings.SECRET_KEY,
-        algorithms=[settings.ALGORITHM],
-        options={"require_exp": True}
-    )
+    return jwt.decode(token,settings.SECRET_KEY,algorithms=[settings.ALGORITHM], options={"require_exp": True})
 
 
-
-# RESTRICTED PASSWORD SETUP TOKEN
-
-def create_password_setup_token(user) -> str:
-#to create a new password a temp access token is provided
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
-
-    payload = {
-        "sub": str(user.id),
-        "tenant_id": str(user.tenant_id),
-        "type": "password_setup",
-        "exp": expires_at
-    }
-
-    return jwt.encode(
-        payload,
-        settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM
-    )

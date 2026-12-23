@@ -35,3 +35,6 @@ Thumbs.db
 # Local databases
 *.db
 *.sqlite3
+
+# Downloaded programs (use the docker-compose Mailpit service or download Mailpit yourself)
+mailpit/

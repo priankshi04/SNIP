@@ -11,9 +11,9 @@ from app.models.invitation import Invitation
 from sqlalchemy.exc import IntegrityError
 from app.core.security import (
     hash_password,
-    verify_password,
-    create_password_setup_token
+    verify_password
 )
+from app.core.password_policy import enforce_password_policy
 import hashlib
 import secrets
 
@@ -38,7 +38,8 @@ from app.models.auth_challenge import AuthChallenge
 import logging
 
 logger = logging.getLogger("SNIP")
-# ADMIN SIGNUP
+_DUMMY_HASH = hash_password("dummy-Password-for-timing-1!")
+
 PUBLIC_EMAIL_DOMAINS = {
     "gmail.com",
     "googlemail.com",
@@ -85,18 +86,21 @@ def signup_admin(data, db: Session):
         )
 
     # Prevent duplicate user registration.
-    existing_user = db.query(User).filter(
-        User.email == email
-    ).first()
+    existing_user = db.query(User).filter(User.email == email).first()
 
     if existing_user:
-        raise HTTPException(
-            status_code=409,
-            detail=(
+        raise HTTPException(status_code=409,detail=(
                 "This company may already be registered. "
                 "Please ask your company administrator for an invitation."
             )
         )
+
+    enforce_password_policy(
+        data.password,
+        email=email,
+        full_name=data.full_name,
+        company=data.company_name
+    )
 
     try:
 
@@ -136,7 +140,8 @@ def signup_admin(data, db: Session):
             send_otp_email(
                 recipient=email,
                 otp=otp,
-                purpose="EMAIL_VERIFICATION"
+                purpose="EMAIL_VERIFICATION",
+                company_id=admin.tenant_id
             )
 
         except Exception as exc:
@@ -186,7 +191,7 @@ def signup_admin(data, db: Session):
 
 
 
-# EMAIL VERIFICATION
+
 
 # EMAIL OTP VERIFICATION
 
@@ -318,7 +323,8 @@ def resend_admin_verification_otp(
         send_otp_email(
             recipient=email,
             otp=otp,
-            purpose="EMAIL_VERIFICATION"
+            purpose="EMAIL_VERIFICATION",
+            company_id=user.tenant_id
         )
 
         return {
@@ -340,376 +346,41 @@ def resend_admin_verification_otp(
 # LOGIN
 
 def login_user(email: str, password: str, db: Session):
-
+    """
+    Password sign-in. Never reveals whether an account exists: unknown user,
+    wrong password, invited-but-not-joined and "no password yet" all return the
+    same 401. The "disabled" message is shown only after a correct password.
+    """
     email = email.lower().strip()
 
     user = db.query(User).filter(
         User.email == email
     ).first()
 
-    # Generic response avoids revealing whether an email exists.
-    invalid_credentials = HTTPException(status_code=401,detail="Invalid email or password.")
+    invalid_credentials = HTTPException(
+        status_code=401,
+        detail="Invalid email or password."
+    )
 
-    if not user:
+    # Constant-ish work for unknown users so timing does not leak existence.
+    if not user or user.password_hash is None:
+        verify_password(password, _DUMMY_HASH)
         raise invalid_credentials
 
-    if user.status == "DISABLED":
-        raise HTTPException(status_code=403,detail="This account is disabled.")
-
-    # First-time login for an invited member.
-    if user.password_hash is None and user.status == "PENDING":
-
-        invitation = db.query(Invitation).filter(
-            Invitation.user_id == user.id,
-            Invitation.used_at.is_(None),
-            Invitation.revoked_at.is_(None),
-            Invitation.expires_at > datetime.now(timezone.utc)
-        ).order_by(
-            Invitation.created_at.desc()
-        ).first()
-
-        if not invitation:
-            raise invalid_credentials
-
-
-        if not verify_password(password, invitation.temp_password_hash):
-            raise invalid_credentials
-
-        return {
-            "message": "Temporary credentials verified. Set your permanent password.",
-            "requires_password_setup": True,
-            "access_token": create_password_setup_token(user),
-            "token_type": "bearer"
-        }
-
-    if user.password_hash is None:
-        raise invalid_credentials
-
-    # Normal admin/member login.
     if not verify_password(password, user.password_hash):
         raise invalid_credentials
 
-    if not user.is_email_verified:
-        raise HTTPException(status_code=403,detail="Please verify your email before logging in.")
-
-    if user.status != "ACTIVE":
-        raise HTTPException(status_code=403,detail="Your account is not active.")
-    return issue_login_tokens(
-          user=user,
-          db=db
-    )
-
-
-
-# FIRST-TIME PERMANENT PASSWORD
-def set_permanent_password(user: User,new_password: str,db: Session):
-
-    now = datetime.now(timezone.utc)
-
-    # 1. Find the latest valid invitation
-
-    invitation = db.query(Invitation).filter(
-        Invitation.user_id == user.id,
-        Invitation.used_at.is_(None),
-        Invitation.revoked_at.is_(None),
-        Invitation.expires_at > now
-    ).order_by(
-        Invitation.created_at.desc()
-    ).first()
-
-    if not invitation:
-        raise HTTPException(status_code=403,detail="No valid invitation found. Contact your administrator.")
-
-    # 2. Prevent temporary password reuse
-
-    if verify_password(new_password, invitation.temp_password_hash):
-        raise HTTPException(status_code=400,detail="Permanent password cannot be the temporary password.")
-
-    try:
-
-        # 3. Set permanent password
-
-        user.password_hash = hash_password(new_password)
-
-        user.status = "ACTIVE"
-
-        user.is_email_verified = True
-
-        # 4. Mark invitation as used
-
-        invitation.used_at = now
-
-        user.last_login_at = now
-
-        # 5. Commit transaction
-
-        db.commit()
-
-        db.refresh(user)
-
-        return {
-            "message": "Password set successfully.",
-            **issue_login_tokens(
-                user=user,
-                db=db
-            )
-        }
-
-    except Exception:
-        db.rollback()
-        raise
-
-# PASSWORD RESET – REQUEST OTP
-
-def request_password_reset(email: str, db: Session):
-
-    email = email.lower().strip()
-
-    generic_response = {
-        "message": (
-            "If the account is eligible, "
-            "a password reset OTP has been sent."
-        )
-    }
-
-    user = db.query(User).filter(
-        User.email == email
-    ).first()
-
-    # Do not reveal whether an account exists.
-    if (
-        not user
-        or user.status != "ACTIVE"
-        or not user.is_email_verified
-    ):
-        return generic_response
-
-    try:
-        otp, challenge = create_otp_challenge(
-            db=db,
-            email=email,
-            purpose="PASSWORD_RESET_OTP",
-            user_id=user.id
-        )
-
-        send_otp_email(
-            recipient=email,
-            otp=otp,
-            purpose="PASSWORD_RESET"
-        )
-
-        return generic_response
-
-    except Exception as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=503,
-            detail="Unable to send password reset OTP. Please try again."
-        ) from exc
-
-
-# PASSWORD RESET – VERIFY OTP AND SEND RESET LINK
-
-def verify_password_reset_otp(
-    email: str,
-    otp: str,
-    db: Session
-):
-
-    email = email.lower().strip()
-
-    try:
-        otp_challenge = verify_otp_challenge(
-            db=db,
-            email=email,
-            purpose="PASSWORD_RESET_OTP",
-            entered_otp=otp
-        )
-
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc)
-        )
-
-    user = db.query(User).filter(
-        User.id == otp_challenge.user_id,
-        User.email == email
-    ).first()
-
-    if (
-        not user
-        or user.status != "ACTIVE"
-        or not user.is_email_verified
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Password reset is unavailable for this account."
-        )
-
-    now = datetime.now(timezone.utc)
-
-    try:
-        # Invalidate previous unused reset links.
-        db.query(AuthChallenge).filter(
-            AuthChallenge.email == email,
-            AuthChallenge.purpose == "PASSWORD_RESET_LINK",
-            AuthChallenge.consumed_at.is_(None),
-            AuthChallenge.invalidated_at.is_(None)
-        ).update(
-            {"invalidated_at": now},
-            synchronize_session=False
-        )
-
-        # Generate a cryptographically secure reset token.
-        raw_token = secrets.token_urlsafe(48)
-
-        token_hash = hashlib.sha256(
-            raw_token.encode("utf-8")
-        ).hexdigest()
-
-        reset_challenge = AuthChallenge(
-            user_id=user.id,
-            email=email,
-            purpose="PASSWORD_RESET_LINK",
-            code_hash=None,
-            token_hash=token_hash,
-            expires_at=now + timedelta(minutes=30),
-            attempt_count=0,
-            max_attempts=1
-        )
-
-        db.add(reset_challenge)
-        db.commit()
-
-        # Build frontend reset URL.
-        reset_url = (
-            f"{settings.FRONTEND_URL.rstrip('/')}"
-            f"/reset-password?"
-            f"{urlencode({'token': raw_token})}"
-        )
-
-        send_magic_link_email(
-            recipient=email,
-            link=reset_url,
-            purpose="PASSWORD_RESET"
-        )
-
-        return {
-            "message": "OTP verified. Password reset link sent.",
-            "link_expires_in_minutes": 30
-        }
-
-    except Exception as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=503,
-            detail="Unable to create password reset link."
-        ) from exc
-
-
-# PASSWORD RESET – CONFIRM NEW PASSWORD
-
-def confirm_password_reset(
-    raw_token: str,
-    new_password: str,
-    db: Session
-):
-
-    now = datetime.now(timezone.utc)
-
-    token_hash = hashlib.sha256(
-        raw_token.encode("utf-8")
-    ).hexdigest()
-
-    challenge = db.query(AuthChallenge).filter(
-        AuthChallenge.token_hash == token_hash,
-        AuthChallenge.purpose == "PASSWORD_RESET_LINK",
-        AuthChallenge.consumed_at.is_(None),
-        AuthChallenge.invalidated_at.is_(None)
-    ).with_for_update().first()
-
-    if not challenge:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid or already used password reset link."
-        )
-
-    if challenge.expires_at <= now:
-        challenge.invalidated_at = now
-        db.commit()
-
-        raise HTTPException(
-            status_code=400,
-            detail="Password reset link has expired."
-        )
-
-    user = db.query(User).filter(
-        User.id == challenge.user_id,
-        User.email == challenge.email
-    ).with_for_update().first()
-
-    if (
-        not user
-        or user.status != "ACTIVE"
-        or not user.is_email_verified
-    ):
+    # Correct password from here on, so account state can be explained.
+    if user.status == "DISABLED":
         raise HTTPException(
             status_code=403,
-            detail="Account is not eligible for password reset."
+            detail="This account is disabled. Ask your workspace admin to enable it."
         )
 
-    try:
-        # Update password.
-        user.password_hash = hash_password(new_password)
+    if user.status != "ACTIVE" or not user.is_email_verified:
+        raise invalid_credentials
 
-        # Consume reset link.
-        challenge.consumed_at = now
-
-        # Revoke every active user session.
-        db.query(UserSession).filter(
-            UserSession.user_id == user.id,
-            UserSession.revoked_at.is_(None)
-        ).update(
-            {"revoked_at": now},
-            synchronize_session=False
-        )
-
-        # Revoke every active refresh token belonging
-        # to this user's sessions.
-        db.query(SessionRefreshToken).filter(
-            SessionRefreshToken.session_id.in_(
-                db.query(UserSession.id).filter(
-                    UserSession.user_id == user.id
-                )
-            ),
-            SessionRefreshToken.revoked_at.is_(None)
-        ).update(
-            {"revoked_at": now},
-            synchronize_session=False
-        )
-
-        # Invalidate any other unused reset links.
-        db.query(AuthChallenge).filter(
-            AuthChallenge.user_id == user.id,
-            AuthChallenge.purpose == "PASSWORD_RESET_LINK",
-            AuthChallenge.id != challenge.id,
-            AuthChallenge.consumed_at.is_(None),
-            AuthChallenge.invalidated_at.is_(None)
-        ).update(
-            {"invalidated_at": now},
-            synchronize_session=False
-        )
-
-        db.commit()
-
-        return {
-            "message": (
-                "Password reset successfully. "
-                "Please log in with your new password."
-            )
-        }
-
-    except Exception:
-        db.rollback()
-        raise
+    return issue_login_tokens(
+        user=user,
+        db=db
+    )
