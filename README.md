@@ -28,6 +28,54 @@ SNIP is a multi-tenant link shortener for companies. Each company gets its own i
 - Audit log, email log with retries, and an admin System health page for the queues
 - Rate limiting on redirects, sign-in and the API
 
+## Screenshots
+
+### Sign-up
+
+| Verify your work email | Workspace ready |
+|---|---|
+| ![Sign-up: verify the 6-digit email code](screenshots/signup-verify-email.png) | ![Sign-up: the company is ready](screenshots/signup-ready.png) |
+
+The first person from a company signs up, confirms a 6-digit code sent to their work email, and becomes the company's Admin. (The left screenshot shows the message for a wrong code.)
+
+### Admin: people and invitations
+
+![Admin users list](screenshots/admin-users.png)
+*Users: roles, status, last sign-in, and the actions Resend, Revoke, Disable and Send reset link.*
+
+![Admin invite form](screenshots/admin-invite-user.png)
+*Invite user: name, work email (must match the company domain), role and how long the invite link stays valid.*
+
+![Admin invite sent](screenshots/admin-invite-sent.png)
+*Invite sent: a timeline for the invite. The magic link itself is never shown to the Admin.*
+
+### Joining and password reset
+
+| Set a password from the invite link | Coordinator's first screen |
+|---|---|
+| ![Set your password from the invite](screenshots/invite-set-password.png) | ![Coordinator workspaces after joining](screenshots/coordinator-workspaces.png) |
+
+![Password updated after a reset](screenshots/password-reset-done.png)
+*Password reset finished: existing sessions are signed out.*
+
+### Links
+
+![Link detail with the redirect test and QR code](screenshots/link-detail-redirect-test.png)
+*Link detail: a "Test the redirect" check (rate limit, link found, response, destination) that is not counted as a click, and the QR code with PNG and SVG download.*
+
+![Link detail with click statistics](screenshots/link-detail-stats-qr.png)
+*Click statistics: all-time, last 30 days, unique visitors, referrers and devices.*
+
+### Reports
+
+![Reports page](screenshots/reports.png)
+*Reports are built in the background. The two rows show reports waiting to retry after a storage error, which the page reports instead of hiding.*
+
+### System health
+
+![System health for the Admin](screenshots/admin-system-health.png)
+*Admin System health: queue depth over the last 30 minutes, consumers online, dead letters and the state of each queue.*
+
 ## How it works
 
 ```
